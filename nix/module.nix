@@ -1,8 +1,9 @@
 # tau-stack umbrella NixOS module.
 #
-# Composes the two services of the tau self-hosting stack:
+# Composes the three services of the tau self-hosting stack:
 #   * asciinema-server: the primary web app, owns "/"
 #   * tau-tower: live Ogg/Opus audio broadcast, carved out at /<endpoint>
+#   * Garage: S3 object store, INTERNAL (loopback) only; asciinema's upload backend
 #
 # Secrets are file-based: every secret is a path to a root-owned env file kept
 # out of the Nix store (wire it up with sops-nix/agenix yourself).
@@ -13,6 +14,51 @@ let
 
   scheme = if cfg.tls then "https" else "http";
 
+  garageS3Endpoint = "http://127.0.0.1:${toString cfg.garage.s3ApiPort}";
+
+  # First-boot Garage provisioning: cluster layout, bucket, and key import, all
+  # idempotent. The CLI talks to the node over RPC using GARAGE_RPC_SECRET (from
+  # garageEnvironmentFile) and reads /etc/garage.toml written by the module.
+  provisionScript = pkgs.writeShellScript "tau-stack-garage-provision" ''
+    set -euo pipefail
+    export GARAGE_CONFIG_FILE=/etc/garage.toml
+
+    : "''${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID missing from s3CredentialsFile}"
+    : "''${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY missing from s3CredentialsFile}"
+
+    # Wait for the node to answer RPC after garage.service starts.
+    for _ in $(seq 1 60); do
+      if garage status >/dev/null 2>&1; then break; fi
+      echo "tau-stack: waiting for garage rpc..."
+      sleep 2
+    done
+
+    node_id=$(garage node id -q | cut -d@ -f1)
+
+    # Assign + apply a single-node layout if this node has no role yet.
+    if ! garage layout show 2>/dev/null | grep -q "$node_id"; then
+      garage layout assign -z dc1 -c 1G "$node_id"
+      ver=$(garage layout show 2>/dev/null \
+        | sed -n 's/.*apply --version \([0-9]\+\).*/\1/p' | head -1)
+      garage layout apply --version "''${ver:-1}"
+    fi
+
+    # Bucket: `create` errors if it exists, so guard on the listing.
+    if ! garage bucket list 2>/dev/null | grep -qw "${cfg.garage.bucket}"; then
+      garage bucket create "${cfg.garage.bucket}"
+    fi
+
+    # Key: import the user-supplied S3 credentials verbatim so asciinema's keys
+    # match exactly. Guarded on the access key id.
+    if ! garage key list 2>/dev/null | grep -q "$S3_ACCESS_KEY_ID"; then
+      garage key import --yes -n "${cfg.garage.keyName}" \
+        "$S3_ACCESS_KEY_ID" "$S3_SECRET_ACCESS_KEY"
+    fi
+
+    # Grant the key full access to the bucket (idempotent to re-apply).
+    garage bucket allow --read --write --owner \
+      "${cfg.garage.bucket}" --key "$S3_ACCESS_KEY_ID"
+  '';
 in
 {
   imports = [
@@ -61,6 +107,68 @@ in
         TAU_TOWER_USERNAME and TAU_TOWER_PASSWORD. Kept out of the Nix store.
       '';
     };
+
+    garageEnvironmentFile = lib.mkOption {
+      type = lib.types.path;
+      example = "/run/secrets/garage.env";
+      description = ''
+        Env file with Garage's RPC secret as `GARAGE_RPC_SECRET=<32-byte hex>`
+        (generate with `openssl rand -hex 32`). Used by both the Garage server
+        and the provisioning CLI. Kept out of the Nix store.
+      '';
+    };
+
+    s3CredentialsFile = lib.mkOption {
+      type = lib.types.path;
+      example = "/run/secrets/s3.env";
+      description = ''
+        Env file with the S3 credentials shared between Garage and asciinema:
+
+        ```
+        S3_ACCESS_KEY_ID=GK...
+        S3_SECRET_ACCESS_KEY=...
+        ```
+
+        The access key id must be in Garage's key format (`GK` + 24 hex chars;
+        the secret is 64 hex chars). These are imported into Garage at first
+        boot and handed to asciinema as its S3 credentials, so the two always
+        match. Kept out of the Nix store.
+      '';
+    };
+
+    garage = {
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.garage;
+        defaultText = lib.literalExpression "pkgs.garage";
+        description = "Garage package to run (the module has no default).";
+      };
+      bucket = lib.mkOption {
+        type = lib.types.str;
+        default = "asciinema";
+        description = "S3 bucket asciinema stores uploads in.";
+      };
+      region = lib.mkOption {
+        type = lib.types.str;
+        default = "garage";
+        description = "S3 region name; must match between Garage and asciinema's request signing.";
+      };
+      keyName = lib.mkOption {
+        type = lib.types.str;
+        default = "asciinema";
+        description = "Human-readable name for the imported S3 access key in Garage.";
+      };
+      s3ApiPort = lib.mkOption {
+        type = lib.types.port;
+        default = 3900;
+        description = "Loopback port for Garage's S3 API (asciinema connects here).";
+      };
+      rpcPort = lib.mkOption {
+        type = lib.types.port;
+        default = 3901;
+        description = "Loopback port for Garage's internal RPC.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -68,12 +176,24 @@ in
     services.asciinema = {
       enable = true;
       # Local PostgreSQL is provisioned by the asciinema module (its default).
+      # S3 keys are secret, so they come from the env file.
+      environmentFile = cfg.s3CredentialsFile;
       environment = {
         URL_HOST = cfg.domain;
         URL_SCHEME = scheme;
         PORT = 4000;
         # BIND_ALL left unset => binds 127.0.0.1; Caddy fronts it.
+        S3_BUCKET = cfg.garage.bucket;
+        S3_REGION = cfg.garage.region;
+        S3_ENDPOINT = garageS3Endpoint;
       };
+    };
+
+    # asciinema's first uploads need the bucket and key present; order it after
+    # provisioning (soft, so a slow provision doesn't block asciinema's boot).
+    systemd.services.asciinema-server = {
+      after = [ "tau-stack-garage-provision.service" ];
+      wants = [ "tau-stack-garage-provision.service" ];
     };
 
     # --- tau-tower (live audio broadcast) ---
@@ -87,6 +207,48 @@ in
       corsAllowList = [ "${scheme}://${cfg.domain}" ];
       credentialsFile = cfg.towerCredentialsFile;
       openFirewall = false;
+    };
+
+    # --- Garage (internal S3 object store, loopback only) ---
+    services.garage = {
+      enable = true;
+      package = cfg.garage.package;
+      environmentFile = cfg.garageEnvironmentFile;
+      settings = {
+        # metadata_dir/data_dir left at their /var/lib/garage defaults so the
+        # module manages StateDirectory ownership for us.
+        db_engine = "lmdb";
+        replication_factor = 1; # Garage 1.x single-node spelling.
+        rpc_bind_addr = "127.0.0.1:${toString cfg.garage.rpcPort}";
+        rpc_public_addr = "127.0.0.1:${toString cfg.garage.rpcPort}";
+        s3_api = {
+          api_bind_addr = "127.0.0.1:${toString cfg.garage.s3ApiPort}";
+          s3_region = cfg.garage.region;
+        };
+      };
+    };
+
+    systemd.services.tau-stack-garage-provision = {
+      description = "Provision Garage layout, bucket and key for tau-stack";
+      after = [ "garage.service" ];
+      requires = [ "garage.service" ];
+      wantedBy = [ "multi-user.target" ];
+      path = [
+        cfg.garage.package
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.gnugrep
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        # GARAGE_RPC_SECRET (CLI auth) + S3 creds (key import) come from here.
+        EnvironmentFile = [
+          cfg.garageEnvironmentFile
+          cfg.s3CredentialsFile
+        ];
+        ExecStart = provisionScript;
+      };
     };
   };
 }
