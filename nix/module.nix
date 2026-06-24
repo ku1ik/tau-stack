@@ -1,9 +1,10 @@
 # tau-stack umbrella NixOS module.
 #
-# Composes the three services of the tau self-hosting stack:
+# Composes the four services of the tau self-hosting stack:
 #   * asciinema-server: the primary web app, owns "/"
 #   * tau-tower: live Ogg/Opus audio broadcast, carved out at /<endpoint>
 #   * Garage: S3 object store, INTERNAL (loopback) only; asciinema's upload backend
+#   * Caddy: single-domain, path-based reverse proxy
 #
 # Secrets are file-based: every secret is a path to a root-owned env file kept
 # out of the Nix store (wire it up with sops-nix/agenix yourself).
@@ -13,6 +14,17 @@ let
   cfg = config.services.tau-stack;
 
   scheme = if cfg.tls then "https" else "http";
+
+  # Caddy site address. An explicit "http://" prefix turns OFF auto-HTTPS for
+  # that host; a bare hostname makes Caddy obtain a certificate.
+  siteAddress = if cfg.tls then cfg.domain else "http://${cfg.domain}";
+
+  # Public listener for the tau-radio source stream (a WebSocket). With TLS we
+  # bind the hostname so Caddy serves the cert; without it, all interfaces.
+  ingestAddress =
+    if cfg.tls then "${cfg.domain}:${toString cfg.ingestPort}" else ":${toString cfg.ingestPort}";
+
+  mountPath = "/" + (lib.removePrefix "/" cfg.broadcastEndpoint);
 
   garageS3Endpoint = "http://127.0.0.1:${toString cfg.garage.s3ApiPort}";
 
@@ -89,6 +101,22 @@ in
       '';
     };
 
+    acmeEmail = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Contact email for ACME/Let's Encrypt; required when tls = true.";
+    };
+
+    ingestPort = lib.mkOption {
+      type = lib.types.port;
+      default = 8001;
+      description = ''
+        Public TCP port the tau-radio source client connects to (over
+        WebSocket). Caddy terminates TLS here (when enabled) and proxies to
+        tau-tower's listen port.
+      '';
+    };
+
     broadcastEndpoint = lib.mkOption {
       type = lib.types.str;
       default = "tau.ogg";
@@ -97,6 +125,12 @@ in
         /<broadcastEndpoint> and proxied to tau-tower's broadcast port; point
         the asciinema stream's audio source at this URL.
       '';
+    };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Open the public Caddy ports (80, 443 when tls, and ingestPort) in the firewall.";
     };
 
     towerCredentialsFile = lib.mkOption {
@@ -172,6 +206,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = !cfg.tls || cfg.acmeEmail != null;
+        message = "services.tau-stack: set acmeEmail when tls = true (required for ACME).";
+      }
+    ];
+
     # --- asciinema server (primary web app, owns "/") ---
     services.asciinema = {
       enable = true;
@@ -250,5 +291,38 @@ in
         ExecStart = provisionScript;
       };
     };
+
+    # --- Caddy (single-domain, path-based reverse proxy) ---
+    services.caddy = {
+      enable = true;
+      email = lib.mkIf (cfg.acmeEmail != null) cfg.acmeEmail;
+
+      # Main site: carve the broadcast mount out to tau-tower; everything else
+      # goes to asciinema (its router has no catch-alls, so this is safe).
+      # flush_interval -1 disables proxy buffering for the live audio stream.
+      virtualHosts.${siteAddress}.extraConfig = ''
+        handle ${mountPath} {
+          reverse_proxy 127.0.0.1:6001 {
+            flush_interval -1
+          }
+        }
+        handle {
+          reverse_proxy 127.0.0.1:4000
+        }
+      '';
+
+      # Source ingest: the tau-radio WebSocket. Caddy proxies the upgrade.
+      virtualHosts.${ingestAddress}.extraConfig = ''
+        reverse_proxy 127.0.0.1:6000
+      '';
+    };
+
+    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall (
+      [
+        80
+        cfg.ingestPort
+      ]
+      ++ lib.optional cfg.tls 443
+    );
   };
 }
