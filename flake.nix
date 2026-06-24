@@ -17,9 +17,22 @@
     inputs@{
       self,
       nixpkgs,
+      flake-utils,
       ...
     }:
-    {
+    flake-utils.lib.eachDefaultSystem (
+      system:
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+      in
+      {
+        # Full-stack VM test (Linux only, needs KVM).
+        checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          stack = pkgs.testers.runNixOSTest (import ./nix/test.nix { inherit self; });
+        };
+      }
+    )
+    // {
       nixosModules.default = import ./nix/module.nix { inherit inputs; };
     };
 }
