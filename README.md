@@ -108,6 +108,7 @@ Garage (provisioned with a bucket + key at first boot), and Caddy wired together
 | `towerCredentialsFile` | (required) | Env file: `TAU_TOWER_USERNAME`, `TAU_TOWER_PASSWORD`. |
 | `garageEnvironmentFile` | (required) | Env file: `GARAGE_RPC_SECRET`. |
 | `s3CredentialsFile` | (required) | Env file: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. |
+| `asciinema.environment` | `{}` | Extra entries merged into `services.asciinema.environment` (mail, rate limits, etc). Stack-owned keys win. |
 | `garage.bucket` | `"tau"` | Bucket for stack uploads (asciinema recordings now, client audio later). |
 | `garage.region` | `"garage"` | Must match between Garage and asciinema's signing. |
 | `garage.s3ApiPort` / `garage.rpcPort` | `3900` / `3901` | Loopback ports. |
@@ -115,6 +116,21 @@ Garage (provisioned with a bucket + key at first boot), and Caddy wired together
 You can still set any `services.asciinema.*`, `services.tau-tower.*`,
 `services.garage.*`, or `services.caddy.*` option directly to override or extend
 what the umbrella configures.
+
+### Admin panel
+
+asciinema's admin panel is enabled on the main (Caddy-fronted) site by default
+(`ADMIN_PANEL_ON_MAIN_ENDPOINT=1`). There it is login-gated and only reachable by
+users with the admin flag; everyone else gets a 404. asciinema's separate
+*unauthenticated* admin port is never exposed by this stack. To turn the panel
+off, drop the variable via the passthrough option:
+
+```nix
+services.tau-stack.asciinema.environment.ADMIN_PANEL_ON_MAIN_ENDPOINT = null;
+```
+
+Grant a user admin rights with asciinema's own tooling (see its
+[admin docs](https://docs.asciinema.org/manual/server/self-hosting/admin/)).
 
 ### Secrets
 

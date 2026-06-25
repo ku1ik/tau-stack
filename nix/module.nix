@@ -170,6 +170,25 @@ in
       '';
     };
 
+    asciinema.environment = lib.mkOption {
+      type = with lib.types; attrsOf (nullOr (oneOf [ bool int str ]));
+      default = { };
+      example = {
+        SMTP_HOST = "smtp.example.com";
+        SMTP_PORT = 587;
+      };
+      description = ''
+        Extra entries merged into services.asciinema.environment, for asciinema
+        settings the stack does not manage itself (mail, rate limits, etc). See
+        the asciinema-server docs for the available variables.
+
+        These override the stack's overridable defaults (such as
+        ADMIN_PANEL_ON_MAIN_ENDPOINT; set a key to null to drop it), but not the
+        wiring keys the stack owns (URL_HOST, URL_SCHEME, PORT, S3_*), which
+        always take precedence.
+      '';
+    };
+
     garage = {
       package = lib.mkOption {
         type = lib.types.package;
@@ -219,15 +238,25 @@ in
       # Local PostgreSQL is provisioned by the asciinema module (its default).
       # S3 keys are secret, so they come from the env file.
       environmentFile = cfg.s3CredentialsFile;
-      environment = {
-        URL_HOST = cfg.domain;
-        URL_SCHEME = scheme;
-        PORT = 4000;
-        # BIND_ALL left unset => binds 127.0.0.1; Caddy fronts it.
-        S3_BUCKET = cfg.garage.bucket;
-        S3_REGION = cfg.garage.region;
-        S3_ENDPOINT = garageS3Endpoint;
-      };
+      # Precedence low to high: overridable stack defaults, then the user's
+      # asciinema.environment, then stack-owned keys the wiring depends on.
+      environment =
+        {
+          # Serve the admin panel on the main (Caddy-fronted) site, where it is
+          # login- and admin-flag-gated, instead of the separate unauthenticated
+          # admin port (which we never expose). Override with null to disable.
+          ADMIN_PANEL_ON_MAIN_ENDPOINT = 1;
+        }
+        // cfg.asciinema.environment
+        // {
+          URL_HOST = cfg.domain;
+          URL_SCHEME = scheme;
+          PORT = 4000;
+          # BIND_ALL left unset => binds 127.0.0.1; Caddy fronts it.
+          S3_BUCKET = cfg.garage.bucket;
+          S3_REGION = cfg.garage.region;
+          S3_ENDPOINT = garageS3Endpoint;
+        };
     };
 
     # asciinema's first uploads need the bucket and key present; order it after
