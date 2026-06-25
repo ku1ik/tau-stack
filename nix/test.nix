@@ -53,9 +53,9 @@ in
     machine.wait_for_unit("caddy.service")
 
     # Garage was provisioned: bucket created and the user's key imported.
-    machine.succeed("garage bucket list | grep -qw asciinema")
+    machine.succeed("garage bucket list | grep -qw tau")
     machine.succeed("garage key list | grep -q GK0123456789abcdef01234567")
-    machine.succeed("garage bucket info asciinema | grep -q GK0123456789abcdef01234567")
+    machine.succeed("garage bucket info tau | grep -q GK0123456789abcdef01234567")
 
     # Backends are listening on loopback.
     machine.wait_for_open_port(4000)  # asciinema

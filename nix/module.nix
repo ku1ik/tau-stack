@@ -179,8 +179,8 @@ in
       };
       bucket = lib.mkOption {
         type = lib.types.str;
-        default = "asciinema";
-        description = "S3 bucket asciinema stores uploads in.";
+        default = "tau";
+        description = "S3 bucket for stack uploads (asciinema recordings now, client audio later).";
       };
       region = lib.mkOption {
         type = lib.types.str;
@@ -189,7 +189,7 @@ in
       };
       keyName = lib.mkOption {
         type = lib.types.str;
-        default = "asciinema";
+        default = "tau";
         description = "Human-readable name for the imported S3 access key in Garage.";
       };
       s3ApiPort = lib.mkOption {

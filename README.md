@@ -108,7 +108,7 @@ Garage (provisioned with a bucket + key at first boot), and Caddy wired together
 | `towerCredentialsFile` | (required) | Env file: `TAU_TOWER_USERNAME`, `TAU_TOWER_PASSWORD`. |
 | `garageEnvironmentFile` | (required) | Env file: `GARAGE_RPC_SECRET`. |
 | `s3CredentialsFile` | (required) | Env file: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. |
-| `garage.bucket` | `"asciinema"` | Bucket asciinema uploads to. |
+| `garage.bucket` | `"tau"` | Bucket for stack uploads (asciinema recordings now, client audio later). |
 | `garage.region` | `"garage"` | Must match between Garage and asciinema's signing. |
 | `garage.s3ApiPort` / `garage.rpcPort` | `3900` / `3901` | Loopback ports. |
 
