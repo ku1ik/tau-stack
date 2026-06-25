@@ -24,12 +24,29 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
+
+        # Prints a correctly formatted S3 key pair (Garage native format:
+        # GK + 24 hex id, 64 hex secret) for s3CredentialsFile.
+        generateS3Credentials = pkgs.writeShellApplication {
+          name = "generate-s3-credentials";
+          runtimeInputs = [ pkgs.openssl ];
+          text = ''
+            printf 'S3_ACCESS_KEY_ID=GK%s\nS3_SECRET_ACCESS_KEY=%s\n' \
+              "$(openssl rand -hex 12)" "$(openssl rand -hex 32)"
+          '';
+        };
       in
       {
         # Full-stack VM test (Linux only, needs KVM).
         checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           stack = pkgs.testers.runNixOSTest (import ./nix/test.nix { inherit self; });
         };
+
+        # `nix run .#generate-s3-credentials` -> a key pair for s3CredentialsFile.
+        apps.generate-s3-credentials = flake-utils.lib.mkApp {
+          drv = generateS3Credentials;
+        };
+        packages.generate-s3-credentials = generateS3Credentials;
       }
     )
     // {

@@ -32,7 +32,7 @@ in
         domain = "localhost";
         tls = false;
         towerCredentialsFile = towerCreds;
-        garageEnvironmentFile = garageEnv;
+        garageRpcSecretFile = garageEnv;
         s3CredentialsFile = s3Creds;
 
         # Passthrough to services.asciinema.environment. The S3_REGION entry

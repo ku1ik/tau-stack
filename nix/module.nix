@@ -30,13 +30,24 @@ let
 
   # First-boot Garage provisioning: cluster layout, bucket, and key import, all
   # idempotent. The CLI talks to the node over RPC using GARAGE_RPC_SECRET (from
-  # garageEnvironmentFile) and reads /etc/garage.toml written by the module.
+  # garageRpcSecretFile) and reads /etc/garage.toml written by the module.
   provisionScript = pkgs.writeShellScript "tau-stack-garage-provision" ''
     set -euo pipefail
     export GARAGE_CONFIG_FILE=/etc/garage.toml
 
     : "''${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID missing from s3CredentialsFile}"
     : "''${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY missing from s3CredentialsFile}"
+
+    # Reject a malformed key here, with a clear message, rather than letting
+    # `garage key import` fail cryptically. Garage keys are GK + 24 hex / 64 hex.
+    if [[ ! "$S3_ACCESS_KEY_ID" =~ ^GK[0-9a-f]{24}$ ]]; then
+      echo "tau-stack: S3_ACCESS_KEY_ID must be 'GK' followed by 24 hex chars (Garage key format)" >&2
+      exit 1
+    fi
+    if [[ ! "$S3_SECRET_ACCESS_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "tau-stack: S3_SECRET_ACCESS_KEY must be 64 hex chars" >&2
+      exit 1
+    fi
 
     # Wait for the node to answer RPC after garage.service starts.
     for _ in $(seq 1 60); do
@@ -142,7 +153,7 @@ in
       '';
     };
 
-    garageEnvironmentFile = lib.mkOption {
+    garageRpcSecretFile = lib.mkOption {
       type = lib.types.path;
       example = "/run/secrets/garage.env";
       description = ''
@@ -283,7 +294,7 @@ in
     services.garage = {
       enable = true;
       package = cfg.garage.package;
-      environmentFile = cfg.garageEnvironmentFile;
+      environmentFile = cfg.garageRpcSecretFile;
       settings = {
         # metadata_dir/data_dir left at their /var/lib/garage defaults so the
         # module manages StateDirectory ownership for us.
@@ -314,7 +325,7 @@ in
         RemainAfterExit = true;
         # GARAGE_RPC_SECRET (CLI auth) + S3 creds (key import) come from here.
         EnvironmentFile = [
-          cfg.garageEnvironmentFile
+          cfg.garageRpcSecretFile
           cfg.s3CredentialsFile
         ];
         ExecStart = provisionScript;

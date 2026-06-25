@@ -18,14 +18,14 @@ browser.
 
 | Service | Role | Upstream |
 | --- | --- | --- |
-| **asciinema-server** | The control backend and web UI. Owns the main site, serves the live terminal stream and recordings, stores uploads in S3. | <https://github.com/asciinema/asciinema-server> |
+| **asciinema-server** | The control backend and web UI. Owns the main site, serves the live terminal stream and recordings, stores uploads in Garage. | <https://github.com/asciinema/asciinema-server> |
 | **tau-tower** | Webradio server (an Icecast replacement). Ingests the live audio source from the `tau-radio` client over WebSocket and broadcasts Ogg/Opus to listeners. | <https://github.com/tau-org/tau-tower> |
 | **Garage** | S3-compatible object store, used as asciinema's upload backend. Runs **internal-only** (loopback) for now. | <https://garagehq.deuxfleurs.fr> |
 | **Caddy** | Front reverse proxy. Single domain, path-based routing. Optional automatic HTTPS (off by default). | <https://caddyserver.com> |
 
 The audio source is captured and streamed from
 [`tau-radio`](https://github.com/tau-org/tau-radio), which runs on the **performer's
-local machine** (not on the server), so it is a client of this stack, not part of it.
+local machine** (not on the server).
 
 ## Topology
 
@@ -81,9 +81,9 @@ Add the flake as an input and import the module:
             # acmeEmail = "admin@example.com";
 
             # File-based secrets (see below). Wire these to sops-nix/agenix.
-            towerCredentialsFile  = "/run/secrets/tau-tower.env";
-            garageEnvironmentFile = "/run/secrets/garage.env";
-            s3CredentialsFile     = "/run/secrets/s3.env";
+            towerCredentialsFile = "/run/secrets/tau-tower.env";
+            garageRpcSecretFile  = "/run/secrets/garage.env";
+            s3CredentialsFile    = "/run/secrets/s3.env";
           };
         }
       ];
@@ -106,7 +106,7 @@ Garage (provisioned with a bucket + key at first boot), and Caddy wired together
 | `broadcastEndpoint` | `"tau.ogg"` | Mount path of the live audio (served at `/<endpoint>`). |
 | `openFirewall` | `true` | Open 80, 443 (when `tls`), and `ingestPort`. |
 | `towerCredentialsFile` | (required) | Env file: `TAU_TOWER_USERNAME`, `TAU_TOWER_PASSWORD`. |
-| `garageEnvironmentFile` | (required) | Env file: `GARAGE_RPC_SECRET`. |
+| `garageRpcSecretFile` | (required) | Env file: `GARAGE_RPC_SECRET`. |
 | `s3CredentialsFile` | (required) | Env file: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. |
 | `asciinema.environment` | `{}` | Extra entries merged into `services.asciinema.environment` (mail, rate limits, etc). Stack-owned keys win. |
 | `garage.bucket` | `"tau"` | Bucket for stack uploads (asciinema recordings now, client audio later). |
@@ -153,11 +153,19 @@ S3_SECRET_ACCESS_KEY=<64 hex chars>
 
 The S3 access key id must be in Garage's key format (`GK` + 24 hex; the secret is
 64 hex). The same key is imported into Garage at first boot and handed to asciinema,
-so the two always match. Generate a pair with `openssl`:
+so the two always match; a malformed value is rejected at first boot with a clear
+error. Generate a correctly formatted pair with the bundled helper:
 
 ```bash
-echo "S3_ACCESS_KEY_ID=GK$(openssl rand -hex 12)"
-echo "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)"
+nix run github:tau-org/tau-stack#generate-s3-credentials
+```
+
+It just prints the two lines (equivalent to `openssl rand -hex 12`/`-hex 32`),
+ready to drop into the s3 env file:
+
+```ini
+S3_ACCESS_KEY_ID=GK<24 hex chars>
+S3_SECRET_ACCESS_KEY=<64 hex chars>
 ```
 
 ### Client configuration
