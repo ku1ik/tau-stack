@@ -47,6 +47,8 @@
           drv = generateS3Credentials;
         };
         packages.generate-s3-credentials = generateS3Credentials;
+
+        formatter = pkgs.nixfmt-tree;
       }
     )
     // {

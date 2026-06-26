@@ -9,7 +9,12 @@
 # Secrets are file-based: every secret is a path to a root-owned env file kept
 # out of the Nix store (wire it up with sops-nix/agenix yourself).
 { inputs }:
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.services.tau-stack;
 
@@ -59,7 +64,8 @@ let
     node_id=$(garage node id -q | cut -d@ -f1)
 
     # Assign + apply a single-node layout if this node has no role yet.
-    if ! garage layout show 2>/dev/null | grep -q "$node_id"; then
+    # `garage layout show` prints node IDs truncated, so match the id prefix.
+    if ! garage layout show 2>/dev/null | grep -q "''${node_id:0:16}"; then
       garage layout assign -z dc1 -c 1G "$node_id"
       ver=$(garage layout show 2>/dev/null \
         | sed -n 's/.*apply --version \([0-9]\+\).*/\1/p' | head -1)
@@ -181,25 +187,6 @@ in
       '';
     };
 
-    asciinema.environment = lib.mkOption {
-      type = with lib.types; attrsOf (nullOr (oneOf [ bool int str ]));
-      default = { };
-      example = {
-        SMTP_HOST = "smtp.example.com";
-        SMTP_PORT = 587;
-      };
-      description = ''
-        Extra entries merged into services.asciinema.environment, for asciinema
-        settings the stack does not manage itself (mail, rate limits, etc). See
-        the asciinema-server docs for the available variables.
-
-        These override the stack's overridable defaults (such as
-        ADMIN_PANEL_ON_MAIN_ENDPOINT; set a key to null to drop it), but not the
-        wiring keys the stack owns (URL_HOST, URL_SCHEME, PORT, S3_*), which
-        always take precedence.
-      '';
-    };
-
     garage = {
       package = lib.mkOption {
         type = lib.types.package;
@@ -249,25 +236,22 @@ in
       # Local PostgreSQL is provisioned by the asciinema module (its default).
       # S3 keys are secret, so they come from the env file.
       environmentFile = cfg.s3CredentialsFile;
-      # Precedence low to high: overridable stack defaults, then the user's
-      # asciinema.environment, then stack-owned keys the wiring depends on.
-      environment =
-        {
-          # Serve the admin panel on the main (Caddy-fronted) site, where it is
-          # login- and admin-flag-gated, instead of the separate unauthenticated
-          # admin port (which we never expose). Override with null to disable.
-          ADMIN_PANEL_ON_MAIN_ENDPOINT = 1;
-        }
-        // cfg.asciinema.environment
-        // {
-          URL_HOST = cfg.domain;
-          URL_SCHEME = scheme;
-          PORT = 4000;
-          # BIND_ALL left unset => binds 127.0.0.1; Caddy fronts it.
-          S3_BUCKET = cfg.garage.bucket;
-          S3_REGION = cfg.garage.region;
-          S3_ENDPOINT = garageS3Endpoint;
-        };
+      # attrsOf, so operators can add their own keys via services.asciinema.
+      # environment directly; those merge with the wiring keys set here.
+      environment = {
+        URL_HOST = cfg.domain;
+        URL_SCHEME = scheme;
+        PORT = 4000;
+        # BIND_ALL left unset => binds 127.0.0.1; Caddy fronts it.
+        S3_BUCKET = cfg.garage.bucket;
+        S3_REGION = cfg.garage.region;
+        S3_ENDPOINT = garageS3Endpoint;
+        # Serve the admin panel on the main (Caddy-fronted) site, where it is
+        # login- and admin-flag-gated, instead of the separate unauthenticated
+        # admin port (which we never expose). mkDefault so operators can disable
+        # it with services.asciinema.environment.ADMIN_PANEL_ON_MAIN_ENDPOINT.
+        ADMIN_PANEL_ON_MAIN_ENDPOINT = lib.mkDefault 1;
+      };
     };
 
     # asciinema's first uploads need the bucket and key present; order it after

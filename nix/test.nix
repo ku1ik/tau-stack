@@ -34,14 +34,11 @@ in
         towerCredentialsFile = towerCreds;
         garageRpcSecretFile = garageEnv;
         s3CredentialsFile = s3Creds;
-
-        # Passthrough to services.asciinema.environment. The S3_REGION entry
-        # is stack-owned and must be ignored (the merge lets stack keys win).
-        asciinema.environment = {
-          MAX_RECORDING_DURATION = 120;
-          S3_REGION = "should-be-ignored";
-        };
       };
+
+      # Operators add their own asciinema settings on the upstream option; it
+      # merges with the wiring keys the stack sets.
+      services.asciinema.environment.UPLOAD_SIZE_LIMIT = 16000000;
 
       environment.systemPackages = [ pkgs.curl ];
       virtualisation.memorySize = 4096;
@@ -64,12 +61,11 @@ in
     machine.succeed("garage key list | grep -q GK0123456789abcdef01234567")
     machine.succeed("garage bucket info tau | grep -q GK0123456789abcdef01234567")
 
-    # asciinema.environment passthrough reached the unit, and a stack-owned key
-    # (S3_REGION) won over the user's attempt to override it.
+    # The operator's services.asciinema.environment entry and the stack's
+    # wiring keys both reached the unit.
     env = machine.succeed("systemctl show -p Environment asciinema-server.service")
-    assert "MAX_RECORDING_DURATION=120" in env, f"passthrough env var missing: {env}"
-    assert "S3_REGION=garage" in env, f"stack-owned S3_REGION not preserved: {env}"
-    assert "should-be-ignored" not in env, f"user override clobbered a stack key: {env}"
+    assert "UPLOAD_SIZE_LIMIT=16000000" in env, f"operator env var missing: {env}"
+    assert "S3_REGION=garage" in env, f"stack wiring key missing: {env}"
 
     # The admin panel is enabled on the main endpoint by default.
     assert "ADMIN_PANEL_ON_MAIN_ENDPOINT=1" in env, f"admin panel default not set: {env}"
