@@ -35,6 +35,23 @@
               "$(openssl rand -hex 12)" "$(openssl rand -hex 32)"
           '';
         };
+
+        # Plain-systemd deployment for Ubuntu/Debian (Linux only): a profile of
+        # rendered units + config, and an installer that drops them on the host.
+        ubuntuProfile = import ./nix/ubuntu/profile.nix {
+          inherit pkgs;
+          asciinemaPkg = inputs.asciinema-server.packages.${system}.default;
+          towerPkg = inputs.tau-tower.packages.${system}.default;
+        };
+        installUbuntu = pkgs.writeShellApplication {
+          name = "tau-stack-install-ubuntu";
+          runtimeInputs = [ pkgs.openssl ];
+          text = ''
+            TAU_STACK_PROFILE=${ubuntuProfile}
+            export TAU_STACK_PROFILE
+          ''
+          + builtins.readFile ./nix/ubuntu/install.sh;
+        };
       in
       {
         # Full-stack VM test (Linux only, needs KVM).
@@ -42,11 +59,26 @@
           stack = pkgs.testers.runNixOSTest (import ./nix/test.nix { inherit self; });
         };
 
-        # `nix run .#generate-s3-credentials` -> a key pair for s3CredentialsFile.
-        apps.generate-s3-credentials = flake-utils.lib.mkApp {
-          drv = generateS3Credentials;
+        apps = {
+          # `nix run .#generate-s3-credentials` -> a key pair for s3CredentialsFile.
+          generate-s3-credentials = flake-utils.lib.mkApp {
+            drv = generateS3Credentials;
+          };
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          # `sudo nix run .#install-ubuntu` on an Ubuntu/Debian host.
+          install-ubuntu = flake-utils.lib.mkApp {
+            drv = installUbuntu;
+          };
         };
-        packages.generate-s3-credentials = generateS3Credentials;
+
+        packages = {
+          generate-s3-credentials = generateS3Credentials;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          tau-stack-systemd-profile = ubuntuProfile;
+          install-ubuntu = installUbuntu;
+        };
 
         formatter = pkgs.nixfmt-tree;
       }
