@@ -9,7 +9,7 @@
     # tau-tower tracks its default branch (the lock pins the exact commit).
     # Each keeps its own nixpkgs on purpose: asciinema's mixRelease has
     # version-sensitive fixed-output hashes, so we do not force `follows`.
-    asciinema-server.url = "github:asciinema/asciinema-server/v20260616";
+    asciinema-server.url = "github:asciinema/asciinema-server/v20260626";
     tau-tower.url = "github:tau-org/tau-tower";
   };
 

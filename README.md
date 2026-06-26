@@ -335,7 +335,7 @@ Both component flakes are pinned from GitHub:
 - `tau-tower` from `github:tau-org/tau-tower`, which ships the `services.tau-tower`
   NixOS module upstream.
 - `asciinema-server` from its release tag
-  `github:asciinema/asciinema-server/v20260616`, which ships the
+  `github:asciinema/asciinema-server/v20260626`, which ships the
   `services.asciinema` NixOS module.
 
 ### Tests

@@ -6,16 +6,16 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1781623745,
-        "narHash": "sha256-PBXeQ6qtwCMYTzO1sBcq6AkGtbGG9YY27dupD+19+HQ=",
+        "lastModified": 1782462228,
+        "narHash": "sha256-uVOzyBA0KorKZRxC8QEjaO6FdFSLmhDwdXxutisVyD8=",
         "owner": "asciinema",
         "repo": "asciinema-server",
-        "rev": "58bf514fb124677ed912c4c39fbd939870c1e3fb",
+        "rev": "38a908d8cf3312bbdfd18cf47d58eb42046a2655",
         "type": "github"
       },
       "original": {
         "owner": "asciinema",
-        "ref": "v20260616",
+        "ref": "v20260626",
         "repo": "asciinema-server",
         "type": "github"
       }
@@ -107,11 +107,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1780336545,
-        "narHash": "sha256-vhVhuXzFrIOfcssC/9hDHx7MHzDKjF3keHuREOQqQiQ=",
+        "lastModified": 1781577229,
+        "narHash": "sha256-lrp67w8AulE9Ks53n27I45ADSzbOCn4H+CNW1Ck8B+8=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "4df1b885d76a54e1aa1a318f8d16fd6005b6401f",
+        "rev": "567a49d1913ce81ac6e9582e3553dd90a955875f",
         "type": "github"
       },
       "original": {
@@ -197,11 +197,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1779147728,
-        "narHash": "sha256-vbUR2ZfnomUkWdz2xdFReR6B0lzz4dKM88RonAWu994=",
+        "lastModified": 1782430845,
+        "narHash": "sha256-mSxyR9Os1jxFjzNQEOhpRd6AVXAKam4sskXjL+b9TZE=",
         "owner": "tau-org",
         "repo": "tau-tower",
-        "rev": "0747f38f06cfc7d3b412c49b7514d1a3e89b7145",
+        "rev": "c9a612f6cea000905d1b9c8ee7bca23ccb50140c",
         "type": "github"
       },
       "original": {
