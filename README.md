@@ -42,7 +42,9 @@ browser. The audio source is captured and streamed by
 ## Quick start
 
 The happy path from zero to streaming. Each step links to the section with the
-full detail.
+full detail. Steps 1 to 3 assume a NixOS host; on a stock Ubuntu/Debian VPS,
+replace them with [Ubuntu / Debian](#ubuntu--debian-without-nixos) and pick up
+from step 4.
 
 1. **Add the flake and import the module.** Add `tau-stack` as a flake input, add
    `tau-stack.nixosModules.default` to your host, and set
@@ -187,6 +189,61 @@ services.tau-stack.towerCredentialsFile = config.sops.secrets.tau-tower.path;
 ```
 
 Repeat for `garageRpcSecretFile` and `s3CredentialsFile`.
+
+## Ubuntu / Debian (without NixOS)
+
+You do not need NixOS to run the stack. On a stock Ubuntu/Debian VPS, Nix builds
+the four services and an installer drops them in as ordinary systemd units. Nix
+is the only thing you install by hand; PostgreSQL, the service users, the secrets,
+and the units are all set up for you.
+
+Plan for the same resources as the NixOS path (2 GB RAM minimum, 4 GB
+recommended).
+
+1. **Install Nix.** The Determinate Systems installer enables flakes out of the
+   box:
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+   ```
+
+2. **Write `/etc/tau-stack/config`** with your host settings:
+
+   ```ini
+   # /etc/tau-stack/config
+   DOMAIN=tau.example.com
+   TLS=false
+   # ACME_EMAIL=admin@example.com   # required when TLS=true
+   ```
+
+   Keep `TLS=false` for the first deploy; switch to `true` only once the site
+   works over HTTP and DNS resolves (see [HTTPS](#https)).
+
+3. **Run the installer** as root:
+
+   ```bash
+   sudo $(command -v nix) run github:tau-org/tau-stack#install-ubuntu
+   ```
+
+   It generates the three secrets into `/etc/tau-stack/secrets/*.env` (root,
+   `0600`), installs and provisions PostgreSQL, writes the systemd units and
+   `/etc/garage.toml`, and starts everything. It is idempotent: re-run it to
+   upgrade after `nix flake update`, or to apply a changed config. Secrets are
+   generated once and never rotated on re-runs.
+
+4. **Open the firewall** for the public ports the installer prints: 80, plus 443
+   when TLS is on, and 8001 for the stream ingest. For example:
+
+   ```bash
+   sudo ufw allow 80,443,8001/tcp
+   ```
+
+The stack runs as `garage.service`, `tau-stack-garage-provision.service`,
+`tau-tower.service`, `asciinema-server.service`, and `caddy.service`, so the
+[Login](#first-login), [Client configuration](#client-configuration), and
+[Operations](#operations) sections all apply unchanged (inspect a service with
+`journalctl -u <service>`). The generated tau-tower credentials live in
+`/etc/tau-stack/secrets/tau-tower.env`; copy them into the tau-radio client.
 
 ## HTTPS
 
