@@ -95,6 +95,12 @@ else
     "$TAU_STACK_PROFILE/etc/caddy/Caddyfile.http" > /etc/caddy/Caddyfile
 fi
 
+# --- GC root: the unit files reference /nix/store paths, so pin the profile
+# (and transitively its whole closure) against `nix-collect-garbage`. On
+# upgrade re-runs this repoints to the new profile, freeing the old closure. ---
+install -d -m 755 /nix/var/nix/gcroots
+ln -sfn "$TAU_STACK_PROFILE" /nix/var/nix/gcroots/tau-stack
+
 # --- systemd units ---
 for unit in garage tau-stack-garage-provision tau-tower asciinema-server caddy; do
   install -Dm644 "$TAU_STACK_PROFILE/systemd/$unit.service" "/etc/systemd/system/$unit.service"

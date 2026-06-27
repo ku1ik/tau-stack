@@ -146,12 +146,12 @@ in
         type = lib.types.package;
         default = pkgs.garage;
         defaultText = lib.literalExpression "pkgs.garage";
-        description = "Garage package to run (the module has no default).";
+        description = "Garage package to run.";
       };
       bucket = lib.mkOption {
         type = lib.types.str;
         default = "tau";
-        description = "S3 bucket for stack uploads (asciinema recordings now, client audio later).";
+        description = "S3 bucket for asciinema's uploads.";
       };
       region = lib.mkOption {
         type = lib.types.str;

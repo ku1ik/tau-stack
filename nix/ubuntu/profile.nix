@@ -122,13 +122,14 @@ let
 
   # --- asciinema server ---
   # Generate + persist SECRET_KEY_BASE and the Erlang cookie in the data dir
-  # (mirrors the upstream NixOS module) so they survive restarts.
+  # (mirrors the upstream NixOS module) so they survive restarts. tr's stderr is
+  # silenced: head closes the pipe at N bytes, so tr hits a harmless EPIPE.
   asciinemaSecretGen = pkgs.writeShellScript "asciinema-server-secrets" ''
     umask 077
     test -n "''${SECRET_KEY_BASE:-}" || test -s "$HOME/secret_key_base" ||
-      tr -dc A-Za-z0-9 </dev/urandom | head -c 64 >"$HOME/secret_key_base"
+      tr -dc A-Za-z0-9 </dev/urandom 2>/dev/null | head -c 64 >"$HOME/secret_key_base"
     test -n "''${RELEASE_COOKIE:-}" || test -s "$HOME/release_cookie" ||
-      tr -dc A-Za-z0-9 </dev/urandom | head -c 32 >"$HOME/release_cookie"
+      tr -dc A-Za-z0-9 </dev/urandom 2>/dev/null | head -c 32 >"$HOME/release_cookie"
   '';
 
   asciinemaStart = pkgs.writeShellScript "asciinema-server-start" ''
