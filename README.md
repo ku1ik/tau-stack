@@ -22,7 +22,7 @@ browser. The audio source is captured and streamed by
 | --- | --- | --- |
 | **asciinema-server** | The control backend and web UI. Owns the main site, serves the live terminal stream and recordings, stores uploads in Garage. | <https://github.com/asciinema/asciinema-server> |
 | **tau-tower** | Webradio server (an Icecast replacement). Ingests the live audio source from the `tau-radio` client over WebSocket and broadcasts Ogg/Opus to listeners. | <https://github.com/tau-org/tau-tower> |
-| **Garage** | S3-compatible object store, used as asciinema's upload backend. Runs **internal-only** (loopback) for now. | <https://garagehq.deuxfleurs.fr> |
+| **Garage** | S3-compatible object store, asciinema's upload backend. Runs **internal-only** (loopback). | <https://garagehq.deuxfleurs.fr> |
 | **Caddy** | Front reverse proxy. Single domain, path-based routing. Optional automatic HTTPS (off by default). | <https://caddyserver.com> |
 
 **How it's wired:**
@@ -36,8 +36,7 @@ browser. The audio source is captured and streamed by
   (the client connects to `<host>:<ingestPort>`), so Caddy fronts it on a dedicated
   listener and proxies the upgrade to tau-tower.
 - **Garage is loopback-only.** asciinema downloads objects from S3 server-side and
-  re-serves them itself, so the browser never talks to Garage. Public S3 / website
-  exposure can be added later if needed.
+  re-serves them itself, so the browser never talks to Garage.
 
 ## Quick start
 
@@ -106,12 +105,11 @@ Everything runs on one host, so size it accordingly: plan for **2 GB RAM minimum
 4 GB recommended**. asciinema-server runs on the Elixir/BEAM VM alongside
 PostgreSQL, Garage, tau-tower, and Caddy.
 
-You can still set any
+You can set additional
 [`services.asciinema.*`](https://docs.asciinema.org/manual/server/self-hosting/nixos/),
-`services.tau-tower.*`, `services.garage.*`, or `services.caddy.*` option directly
-to override or extend what the umbrella configures. In particular, tune asciinema
-with extra environment variables straight on its own option, they merge with the
-wiring keys the stack sets:
+`services.garage.*`, or `services.caddy.*` settings to extend what the umbrella
+configures. In particular, tune asciinema with extra environment variables straight
+on its own option, they merge with the wiring keys the stack sets:
 
 ```nix
 services.asciinema.environment = {
@@ -119,6 +117,12 @@ services.asciinema.environment = {
   SMTP_PORT = 587;
 };
 ```
+
+The stack owns the cross-service wiring, though, including all of tau-tower's config
+and the loopback ports Caddy and the backends must agree on. Where these are tunable
+they live under `services.tau-stack.*` (see [Options](#options)); overriding the
+underlying service options directly will conflict at eval time or silently desync
+Caddy from its backends.
 
 ### Options
 
@@ -133,7 +137,7 @@ services.asciinema.environment = {
 | `towerCredentialsFile` | (required) | Env file: `TAU_TOWER_USERNAME`, `TAU_TOWER_PASSWORD`. |
 | `garageRpcSecretFile` | (required) | Env file: `GARAGE_RPC_SECRET`. |
 | `s3CredentialsFile` | (required) | Env file: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. |
-| `garage.bucket` | `"tau"` | Bucket for stack uploads (asciinema recordings now, client audio later). |
+| `garage.bucket` | `"tau"` | S3 bucket for asciinema's uploads. |
 | `garage.region` | `"garage"` | Must match between Garage and asciinema's signing. |
 | `garage.s3ApiPort` / `garage.rpcPort` | `3900` / `3901` | Loopback ports. |
 
@@ -165,8 +169,8 @@ error. Generate a correctly formatted pair with the bundled helper:
 nix run github:tau-org/tau-stack#generate-s3-credentials
 ```
 
-It just prints the two lines (equivalent to `openssl rand -hex 12`/`-hex 32`),
-ready to drop into the s3 env file.
+It prints the two lines (equivalent to `openssl rand -hex 12`/`-hex 32`) for the
+s3 env file.
 
 ### Wiring with sops-nix or agenix
 
@@ -197,8 +201,11 @@ the four services and an installer drops them in as ordinary systemd units. Nix
 is the only thing you install by hand; PostgreSQL, the service users, the secrets,
 and the units are all set up for you.
 
-Plan for the same resources as the NixOS path (2 GB RAM minimum, 4 GB
-recommended).
+2 GB RAM runs the stack, but the **first install is heavier than steady state**:
+it builds asciinema-server from source (an Elixir release plus a Rust component),
+which is CPU- and memory-hungry and can take a while on a small VPS. Give the box
+~4 GB of RAM (or add a couple of GB of swap) for that first build, then it runs
+comfortably on less. Re-runs and upgrades reuse the build rather than rebuilding.
 
 1. **Install Nix.** The Determinate Systems installer enables flakes out of the
    box:
@@ -206,6 +213,10 @@ recommended).
    ```bash
    curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
    ```
+
+   The installer does not add `nix` to your current shell. Open a new shell (or
+   run `. /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh`) before the
+   next steps so `nix` is on `PATH`.
 
 2. **Write `/etc/tau-stack/config`** with your host settings:
 
@@ -227,9 +238,11 @@ recommended).
 
    It generates the three secrets into `/etc/tau-stack/secrets/*.env` (root,
    `0600`), installs and provisions PostgreSQL, writes the systemd units and
-   `/etc/garage.toml`, and starts everything. It is idempotent: re-run it to
-   upgrade after `nix flake update`, or to apply a changed config. Secrets are
-   generated once and never rotated on re-runs.
+   `/etc/garage.toml`, and starts everything. It also registers a GC root at
+   `/nix/var/nix/gcroots/tau-stack`, so the store paths the units reference
+   survive `nix-collect-garbage`. It is idempotent: re-run it to upgrade after
+   `nix flake update`, or to apply a changed config. Secrets are generated once
+   and never rotated on re-runs.
 
 4. **Open the firewall** for the public ports the installer prints: 80, plus 443
    when TLS is on, and 8001 for the stream ingest. For example:
@@ -318,7 +331,7 @@ asciinema auth                                 # prints https://<domain>/connect
 ```
 
 Open the printed `connect` URL in your browser **while logged in** to link the CLI
-to your account. The CLI is now authorized.
+to your account.
 
 ## Client configuration
 
